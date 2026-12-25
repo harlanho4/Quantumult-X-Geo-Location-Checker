@@ -11,7 +11,7 @@
  */
 
 (() => {
-  if (typeof $response === 'undefined' || $response.statusCode !== 200 || !$response.body) {
+  if (typeof $response === 'undefined' || Number($response.statusCode) !== 200 || !$response.body) {
     $done(null);
     return;
   }
@@ -24,7 +24,7 @@
     return;
   }
 
-  if (!data || data.status === 'fail') {
+  if (!data || typeof data !== 'object' || Array.isArray(data) || data.status === 'fail') {
     $done(null);
     return;
   }
@@ -43,10 +43,10 @@
     );
   };
 
-  // 根据地名长度和连续英文字母粗略判断是否为中文地名。
+  // 判断是否为中文地名（至少 2 个字符、包含汉字且不含连续英文字母）。
   const isChinesePlace = (str) => {
     const s = clean(str);
-    return s.length >= 2 && !/[a-zA-Z]{2,}/.test(s);
+    return s.length >= 2 && /[\u4e00-\u9fff]/.test(s) && !/[a-zA-Z]{2,}/.test(s);
   };
 
   // 优先显示中文城市名，其次是中文省区名，其余情况优先显示国家或地区名。
