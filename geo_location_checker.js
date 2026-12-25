@@ -1,32 +1,65 @@
 /**
- * Quantumult X Geo Location Checker (ip-api.com)
+ * Quantumult X Geo Location Checker (ip-api.com / ipwho.is)
  *
- * 解析 ip-api.com 的 JSON 响应，在 Quantumult X 中显示 IP 归属地和网络信息。
+ * 解析 ip-api.com 或 ipwho.is 的 JSON 响应，在 Quantumult X 中显示 IP 归属地和网络信息。
  *
  * 将以下配置添加到 [general] 段。
  * geo_location_checker = http://ip-api.com/json/?fields=21753855, https://raw.githubusercontent.com/harlanho4/Quantumult-X-Geo-Location-Checker/main/geo_location_checker.js
  *
  * 在查询地址的 fields 参数后追加 &lang=zh-CN 可请求中文地名。
- * 可按需调整 fields 掩码，详情仅展示响应中可用的信息。
+ * 使用 ipwho.is 时，将第一个地址替换为 https://ipwho.is/?lang=zh-CN。
  */
 
 (() => {
-  if (typeof $response === 'undefined' || $response.statusCode !== 200 || !$response.body) {
-    $done(null);
-    return;
+  const fail = (reason) => $done({
+    title: '归属地查询失败',
+    subtitle: reason,
+    ip: '',
+    description: reason,
+  });
+
+  if (typeof $response === 'undefined' || !$response) {
+    return fail('未收到查询响应');
   }
 
-  let data;
-  try {
-    data = JSON.parse($response.body);
-  } catch (e) {
-    $done(null);
-    return;
+  const status = Number($response.statusCode);
+  if (status === 429) return fail('HTTP 429 · 查询过于频繁，请稍后重试');
+  if (status && status !== 200) return fail('查询接口返回 HTTP ' + status);
+
+  let data = $response.body;
+  if (typeof data === 'string') {
+    data = data.trim();
+    if (!data) return fail('查询响应为空');
+    try {
+      data = JSON.parse(data);
+    } catch (e) {
+      return fail('查询接口返回了无效的 JSON');
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return fail('查询响应格式异常');
+  }
+  if (data.status === 'fail' || data.success === false) {
+    return fail('查询失败 · ' + (typeof data.message === 'string' ? data.message.slice(0, 80) : '接口拒绝了查询'));
   }
 
-  if (!data || data.status === 'fail') {
-    $done(null);
-    return;
+  // 将 ipwho.is 的嵌套字段映射到统一的显示格式。
+  if (data.success === true && data.ip) {
+    const network = data.connection || {};
+    data = {
+      query: data.ip,
+      countryCode: data.country_code,
+      country: data.country,
+      regionName: data.region,
+      city: data.city,
+      isp: network.isp,
+      org: network.org,
+      as: network.asn ? 'AS' + network.asn : '',
+      timezone: data.timezone && data.timezone.id,
+      zip: data.postal,
+      lat: data.latitude,
+      lon: data.longitude,
+    };
   }
 
   const clean = (val) => (typeof val === 'string' ? val.trim() : '');
@@ -74,6 +107,9 @@
 
   const flag = getFlag(data.countryCode);
   const ip = clean(data.query);
+  if (!ip && ![data.country, data.city, data.regionName, data.countryCode].some(clean)) {
+    return fail('缺少 IP 和归属地字段，请检查查询地址');
+  }
   const isp = clean(data.isp);
   const org = clean(data.org);
   const asRaw = clean(data.as);
